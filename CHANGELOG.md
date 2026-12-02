@@ -1,5 +1,19 @@
 # Changelog
 
+## [3.11.0] - 2026-12-01
+
+### Added
+
+- Support the E2 OAuth2 token refresh keys in channels external v2
+- `create` and `update --config-file` validate and normalize the token refresh keys before sending, and print non-blocking warnings for risky values
+- `get` shows the token refresh settings of E2 channels, with secrets masked
+- Document the feature in the channel user guide and add `weni channel get` and `weni channel update` to the commands glossary
+
+### Changed
+
+- `get` masks `send_authorization` for every channel type; `--show-secrets` shows it again
+- `get --show-secrets` shows an E2 `token_refresh_config` as a nested object instead of a string
+
 ## [3.10.1] - 2026-11-06
 
 ### Added

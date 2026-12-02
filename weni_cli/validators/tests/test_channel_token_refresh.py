@@ -789,6 +789,15 @@ def test_display_does_not_mask_an_empty_body_or_a_url_without_secret_parts():
     assert masked == value
 
 
+@pytest.mark.parametrize("url_field", [{}, {"url": ""}, {"url": None}, {"url": 123}])
+def test_display_leaves_a_missing_empty_or_non_string_url_unchanged(url_field):
+    value = {"method": "POST", "headers": {}, **url_field}
+
+    masked = mask_token_refresh_config(value, show_secrets=False)
+
+    assert masked == value
+
+
 def test_display_masks_a_headers_value_that_is_not_an_object():
     masked = mask_token_refresh_config({"url": "https://x.example.com", "headers": "Authorization: secret"}, False)
 

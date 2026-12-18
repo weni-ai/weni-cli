@@ -14,6 +14,7 @@ Broadcasts enable tools to:
 - Deliver rich interactive messages like product catalogs
 - Provide quick reply options to guide the conversation
 - Send multiple messages in a single tool execution
+- Attach media as file bytes when a public URL is not available
 - Keep users engaged and informed throughout the process
 
 ## Quick Start
@@ -51,9 +52,9 @@ Both forms send the message immediately to the contact. The facade is lazy-initi
 
 | Access | Equivalent to | Use when |
 |--------|---------------|----------|
-| `self.send_broadcast(message)` | `self.broadcasts.send(message)` | Quick one-off sends |
-| `self.broadcasts.send(message)` | — | You prefer explicit namespace access |
-| `self.broadcasts.send_many(messages)` | Multiple `send()` calls in one batch | Sending several messages efficiently |
+| `self.send_broadcast(message, files=None)` | `self.broadcasts.send(message, files=None)` | Quick one-off sends, with or without media bytes |
+| `self.broadcasts.send(message, files=None)` | — | You prefer explicit namespace access |
+| `self.broadcasts.send_many(messages, files=None)` | One send per message | Sending several messages, each with its own files |
 
 Message types are imported from `weni.broadcasts` — the integration handles HTTP, authentication, and delivery to Flows.
 
@@ -419,6 +420,90 @@ self.send_broadcast(WhatsAppCarousel(
 ))
 ```
 
+## Sending Media Files
+
+Pass the file itself when you cannot give Flows a working public URL. The environment must run Flows >= 3.115.0. Omit `files`, or pass `None` or an empty list, and the call stays a JSON request — existing sends do not change.
+
+`files` is a keyword argument on the send call, not a field of the message. `Text.format_message()` and the other message types still return only the JSON payload.
+
+**One message:**
+
+```python
+from weni.broadcasts import Text
+
+receipt = open("receipt.pdf", "rb").read()
+
+self.send_broadcast(Text(text="Here is your receipt"), files=[receipt])
+```
+
+A binary file object works the same way. The toolkit reads it once and does not close it:
+
+```python
+with open("receipt.pdf", "rb") as handle:
+    self.broadcasts.send(Text(text="Here is your receipt"), files=[handle])
+```
+
+**Several messages.** `files` lines up with `messages` by index. `None` or an empty list keeps that message as JSON:
+
+```python
+self.broadcasts.send_many(
+    [Text(text="Your order is confirmed"), Text(text="And here is the receipt")],
+    files=[None, [receipt]],
+)
+```
+
+The two lists must have the same length. A mismatch is rejected before any request is sent.
+
+### What you can pass
+
+| Input | Accepted |
+|-------|----------|
+| `bytes` | Yes |
+| Binary file object (`open(..., "rb")`, `io.BytesIO`) | Yes |
+| Filesystem path (`str` or `pathlib.Path`) | No |
+| Base64 string | No |
+| `bytearray` or `memoryview` | No |
+
+### Limits
+
+The toolkit checks the count, the total size, and that no file is empty before calling Flows. Flows then detects the type from the bytes — the filename and the part content type are ignored — and applies the per-type cap.
+
+| Check | Limit | Who enforces it |
+|-------|-------|-----------------|
+| Files per request | 10 | Toolkit |
+| Total size | 100 MiB | Toolkit |
+| Empty file | Rejected | Toolkit |
+| JPEG, PNG | 5 MiB | Flows |
+| WebP (sticker) | 500 KiB | Flows |
+| Video (`mp4`, `3gpp`) and audio | 16 MiB | Flows |
+| Documents (PDF, text, Word, Excel, PowerPoint) | 100 MiB | Flows |
+
+### Where the file lands
+
+Each file is appended to `msg.attachments` after the URL entries the message already has, in the order you passed them. A template header uses `attachments[0]`. Carousel card N uses `attachments[N]`, the same position rule described for [WhatsAppCarousel](#whatsappcarousel). If the message already lists URL attachments, the first file is not card 0 — it comes after those URLs.
+
+### Errors
+
+| Error | When |
+|-------|------|
+| `BroadcastMediaError` | Wrong input type, empty file, more than 10 files, total over 100 MiB, or `send_many` lists of different lengths. No request is sent |
+| `BroadcastSenderError` | Flows rejects a file. The message identifies the file by its position, starting at 0, for example file `1` with `Unsupported file type: image/gif.` |
+
+File bytes are not copied into `messages_sent`. That list still holds the message payload only. A send that Flows rejects is not added to the list.
+
+```python
+from weni.broadcasts import Text
+from weni.broadcasts.sender import BroadcastMediaError, BroadcastSenderError
+from weni.responses import TextResponse
+
+try:
+    self.send_broadcast(Text(text="Here is your receipt"), files=[receipt])
+except BroadcastMediaError:
+    return TextResponse(data={"error": "The file cannot be sent"})
+except BroadcastSenderError:
+    return TextResponse(data={"error": "Flows rejected the file"})
+```
+
 ## Sending Multiple Messages
 
 Call `self.send_broadcast()` or `self.broadcasts.send()` multiple times to send more than one message during a single tool execution. For a batch of messages in one round trip, use `self.broadcasts.send_many()`:
@@ -499,3 +584,4 @@ When working with broadcasts:
 4. **Detect the channel from the contact URN**: Check `context.contact.get("urn")` to determine the contact's channel and send the appropriate message type
 5. **Keep broadcasts concise**: Avoid flooding the user with too many messages — only send what is necessary
 6. **Use FinalResponse when appropriate**: If the broadcast is the primary output of your tool, return `FinalResponse()` instead of `TextResponse` to avoid duplicate information. See the [FinalResponse](./final-response.md) documentation for more details
+7. **Send media as bytes**: When the file has no public URL, pass `files` on `send_broadcast` or `send`. Do not pass a filesystem path or a base64 string. See [Sending Media Files](#sending-media-files)

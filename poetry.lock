@@ -1757,14 +1757,14 @@ dev = ["bandit", "black", "flake8", "isort", "mkdocs", "mkdocs-click", "mkdocs-m
 
 [[package]]
 name = "weni-agents-toolkit"
-version = "2.10.1"
+version = "2.11.0a1"
 description = ""
 optional = false
 python-versions = ">=3.10"
 groups = ["main"]
 files = [
-    {file = "weni_agents_toolkit-2.10.1-py3-none-any.whl", hash = "sha256:549c63b836e83c654d44790b8f9ca844359035db39c97d19d453629963c82d20"},
-    {file = "weni_agents_toolkit-2.10.1.tar.gz", hash = "sha256:5e66105cbebe4c46cc424fafe6ad13aa960f7ddbac636ee0efa17c21182fe428"},
+    {file = "weni_agents_toolkit-2.11.0a1-py3-none-any.whl", hash = "sha256:241212d114494c96115c6a77af0c2df551e855642b6baf44333de933197496a9"},
+    {file = "weni_agents_toolkit-2.11.0a1.tar.gz", hash = "sha256:12e8b1227bdc9d1200fb6f1f6b0e349820388f72ff0142e346a470f36f0eb4d8"},
 ]
 
 [package.dependencies]
@@ -1792,4 +1792,4 @@ watchdog = ["watchdog (>=2.3)"]
 [metadata]
 lock-version = "2.1"
 python-versions = "^3.10"
-content-hash = "8a04845f97372463ca0e6ca1bad2f5eecdd8a96c3a61dd6d3c1a49142a79c641"
+content-hash = "6a75f7dc1a7a9684fbf14cac819e061ed0ac321a7ef626e76c11d82baf1a343a"

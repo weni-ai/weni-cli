@@ -175,7 +175,14 @@ def list_channels(channel_type, exclude_wpp_demo):
 
 @channel.command("get")
 @click.argument("channel_uuid", required=True, type=click.UUID)
-@click.option("--show-secrets", is_flag=True, help="Show config values that look like tokens, secrets or keys")
+@click.option(
+    "--show-secrets",
+    is_flag=True,
+    help=(
+        "Show config values that look like tokens, secrets or keys, plus send_authorization and the masked parts "
+        "of an E2 token_refresh_config"
+    ),
+)
 def get_channel(channel_uuid, show_secrets):
     """Show the details of a channel
 
@@ -205,6 +212,9 @@ def update_channel(channel_uuid, name, address, config_file):
     CHANNEL_UUID: The UUID of the channel
 
     Config keys from --config-file are merged into the current config; keys not in the file stay unchanged.
+
+    On E2 channels, when the file has E2 token refresh keys (or send_authorization), the CLI fetches the channel and
+    validates those keys against the stored config. Only the keys in the file are sent.
     """
     from weni_cli.commands.channel_update import ChannelUpdateHandler
 

@@ -147,3 +147,39 @@ def test_get_channel_command_rejects_invalid_uuid(mocker):
 
     assert result.exit_code != 0
     handler.assert_not_called()
+
+
+def test_get_channel_masks_send_authorization_on_a_non_e2_channel(mock_cli_client, mock_formatter, project_selected):
+    # send_authorization is a credential, so it is masked for every channel type (the marker rule did not catch it).
+    mock_cli_client.get_channel.return_value = _channel(
+        {"send_authorization": "Bearer abc", "nested": {"send_authorization": "Bearer def"}, "wa_number": "5561"}
+    )
+
+    ChannelGetHandler().execute(channel_uuid=CHANNEL_UUID)
+
+    output = mock_formatter.print_success_panel.call_args[0][0]
+    expected = {"send_authorization": "****", "nested": {"send_authorization": "****"}, "wa_number": "5561"}
+    assert json.dumps(expected, indent=2) in output
+    assert "Bearer" not in output
+
+
+def test_get_channel_show_secrets_shows_send_authorization(mock_cli_client, mock_formatter, project_selected):
+    mock_cli_client.get_channel.return_value = _channel({"send_authorization": "Bearer abc"})
+
+    ChannelGetHandler().execute(channel_uuid=CHANNEL_UUID, show_secrets=True)
+
+    assert '"send_authorization": "Bearer abc"' in mock_formatter.print_success_panel.call_args[0][0]
+
+
+def test_get_channel_still_masks_token_refresh_keys_on_a_non_e2_channel(
+    mock_cli_client, mock_formatter, project_selected
+):
+    # AC-06: the E2 display rules do not apply to other channel types.
+    config = {"token_refresh_enabled": "true", "token_refresh_type": "refresh", "token_refresh_config": "{}"}
+    mock_cli_client.get_channel.return_value = _channel(config)
+
+    ChannelGetHandler().execute(channel_uuid=CHANNEL_UUID)
+
+    output = mock_formatter.print_success_panel.call_args[0][0]
+    masked = {"token_refresh_enabled": "****", "token_refresh_type": "****", "token_refresh_config": "****"}
+    assert json.dumps(masked, indent=2) in output

@@ -157,3 +157,53 @@ def test_update_channel_command_reports_errors(mocker):
 
     assert result.exit_code == 0
     assert "Error: Failed to update channel: Invalid" in result.output
+
+
+def test_update_channel_without_refresh_keys_makes_no_get_and_sends_the_same_patch(
+    mock_cli_client, mock_formatter, project_selected, tmp_path
+):
+    # AC-06: a file with no refresh-related key and no send_authorization behaves exactly as before.
+    config_file = tmp_path / "config.yaml"
+    config_file.write_text("send_url: https://example.com/send\nport: 123\n")
+    mock_cli_client.update_channel.return_value = {}
+
+    ChannelUpdateHandler().execute(channel_uuid=CHANNEL_UUID, config_file=str(config_file))
+
+    mock_cli_client.get_channel.assert_not_called()
+    mock_cli_client.update_channel.assert_called_once_with(
+        CHANNEL_UUID,
+        name=None,
+        address=None,
+        config={"send_url": "https://example.com/send", "port": 123},
+    )
+    mock_formatter.print_warning_panel.assert_not_called()
+
+
+def test_update_channel_without_a_config_file_makes_no_get(mock_cli_client, mock_formatter, project_selected):
+    mock_cli_client.update_channel.return_value = {}
+
+    ChannelUpdateHandler().execute(channel_uuid=CHANNEL_UUID, name="Renamed")
+
+    mock_cli_client.get_channel.assert_not_called()
+
+
+def test_update_non_e2_channel_with_a_refresh_key_sends_the_file_as_written(
+    mock_cli_client, mock_formatter, project_selected, tmp_path
+):
+    # AC-06: only E2 channels are validated, even when the file carries refresh keys.
+    config_file = tmp_path / "config.yaml"
+    config_file.write_text("token_refresh_enabled: true\ntoken_refresh_type: bogus\nexpires_in: 3600\n")
+    mock_cli_client.get_channel.return_value = {"channel_type": "WAC", "config": {}}
+    mock_cli_client.update_channel.return_value = {}
+
+    ChannelUpdateHandler().execute(channel_uuid=CHANNEL_UUID, config_file=str(config_file))
+
+    mock_cli_client.get_channel.assert_called_once_with(CHANNEL_UUID)
+    mock_cli_client.update_channel.assert_called_once_with(
+        CHANNEL_UUID,
+        name=None,
+        address=None,
+        config={"token_refresh_enabled": True, "token_refresh_type": "bogus", "expires_in": 3600},
+    )
+    mock_formatter.print_error_panel.assert_not_called()
+    mock_formatter.print_warning_panel.assert_not_called()

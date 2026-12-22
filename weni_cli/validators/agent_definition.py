@@ -255,6 +255,37 @@ def validate_agent_definition_schema(data):
                     ):
                         return f"Agent '{agent_key}': tool '{tool_name}': parameter '{param_name}' name must not be a reserved contact field name in the agent definition file\nRestricted contact field names: {ContactFieldValidator.RESERVED_CONTACT_FIELDS}"
 
+            if "fast_path" in tool_data:
+                if error := validate_tool_fast_path(f"Agent '{agent_key}': tool '{tool_name}'", tool_data["fast_path"]):
+                    return error
+
+
+FAST_PATH_FIELDS = {"enabled": bool, "final": bool, "read_only": bool, "timeout_ms": int}
+FAST_PATH_TIMEOUT_MS_MIN = 100
+FAST_PATH_TIMEOUT_MS_MAX = 30000
+
+
+def validate_tool_fast_path(context: str, fast_path: Any) -> Optional[str]:
+    """The optional `fast_path` block: whether the Nexus turn runtime may call the tool without the manager."""
+    if not isinstance(fast_path, dict):
+        return f"{context}: 'fast_path' must be an object in the agent definition file"
+    unknown = sorted(set(fast_path) - set(FAST_PATH_FIELDS))
+    if unknown:
+        return f"{context}: 'fast_path' has unknown fields {unknown}; allowed: {sorted(FAST_PATH_FIELDS)}"
+    if "enabled" not in fast_path:
+        return f"{context}: 'fast_path' is missing required field 'enabled' in the agent definition file"
+    for field, expected in FAST_PATH_FIELDS.items():
+        value = fast_path.get(field)
+        if value is not None and (not isinstance(value, expected) or (expected is int and isinstance(value, bool))):
+            return f"{context}: 'fast_path.{field}' must be a {expected.__name__} in the agent definition file"
+    timeout_ms = fast_path.get("timeout_ms")
+    if timeout_ms is not None and not FAST_PATH_TIMEOUT_MS_MIN <= timeout_ms <= FAST_PATH_TIMEOUT_MS_MAX:
+        return (
+            f"{context}: 'fast_path.timeout_ms' must be between {FAST_PATH_TIMEOUT_MS_MIN} and "
+            f"{FAST_PATH_TIMEOUT_MS_MAX} in the agent definition file"
+        )
+    return None
+
 
 def validate_agent_constants(agent_key: str, constants: Any) -> Optional[str]:
     """
@@ -612,16 +643,17 @@ def format_definition(definition: dict) -> Optional[dict]:
         for tool in tools:
             for tool_key, tool_data in tool.items():
                 tool_slug = slugify(tool_data.get("name"))
-                agent_tools.append(
-                    {
-                        "key": tool_key,
-                        "slug": tool_slug,
-                        "name": tool_data.get("name"),
-                        "source": tool_data.get("source"),
-                        "description": tool_data.get("description"),
-                        "parameters": tool_data.get("parameters"),
-                    }
-                )
+                formatted_tool = {
+                    "key": tool_key,
+                    "slug": tool_slug,
+                    "name": tool_data.get("name"),
+                    "source": tool_data.get("source"),
+                    "description": tool_data.get("description"),
+                    "parameters": tool_data.get("parameters"),
+                }
+                if "fast_path" in tool_data:
+                    formatted_tool["fast_path"] = tool_data["fast_path"]
+                agent_tools.append(formatted_tool)
 
         agents[agent]["tools"] = agent_tools
         agents[agent]["slug"] = slugify(agents[agent].get("name"))

@@ -199,6 +199,45 @@ When working with credentials in your tools:
 
 By following these practices, you can create secure tools that interact with authenticated services while keeping sensitive information protected.
 
+## Private network (`vpc_profile`)
+
+A tool that must reach a service inside a customer's private network can ask to run in a VPC profile. Set `vpc_profile` on the tool in the agent definition:
+
+```yaml
+agents:
+  mileto_agent:
+    name: Mileto agent
+    description: Talks to the Mileto homologation API
+    tools:
+      - get_order:
+          name: Get order
+          description: Reads an order from Mileto
+          source:
+            path: tools/get_order
+            entrypoint: main.GetOrder
+          vpc_profile: mileto      # place this tool's Lambda in the "mileto" profile
+      - get_weather:
+          name: Get weather
+          description: Calls a public API
+          source:
+            path: tools/get_weather
+            entrypoint: main.GetWeather
+          # no vpc_profile: this tool is unaffected
+```
+
+The key has three states:
+
+- **Absent**: the tool is not changed. A tool that is already in a profile stays there.
+- **A profile name**: the tool runs in that profile. A name starts with a lowercase letter and has up to 32 characters: lowercase letters, digits, `_` and `-` (`[a-z][a-z0-9_-]{0,31}`).
+- **`null`** (or an empty `vpc_profile:` line): the tool leaves its profile. Removing the line does not do this; use `null`.
+
+Things to know before you use it:
+
+- The profile name must be configured by Weni for your project in the environment where you push or run. An unknown name is refused with a message that names the profile.
+- A tool in a profile reaches only the customer's network. It has no internet access, cannot call Weni APIs, and does not send Elastic APM data.
+- `vpc_profile` is supported on tools of passive agents only. Active agents, and the agent level of a passive agent, refuse it before anything is sent.
+- The key requires CLI `3.12.0` or later.
+
 ## Best Practices for Tools
 
 When creating tools, follow these best practices:

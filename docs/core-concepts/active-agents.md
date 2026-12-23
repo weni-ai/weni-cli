@@ -9,6 +9,8 @@ The command to deploy an Active Agent remains the same:
 
 However, the structure of the `agent_definition.yaml` is different to accommodate the rule-based behavior and pre-processing capabilities.
 
+Active agents do not support `vpc_profile`: the key is only accepted on tools of passive agents, and the CLI refuses it in an active agent definition (agent, `pre_processing` or rules) before sending anything.
+
 ## Creating an Active Agent
 
 An Active Agent's definition is also done using a YAML file. Here's an example of the structure for an Active Agent:

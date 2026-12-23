@@ -76,6 +76,18 @@ There is also a variation of this command in case you need to include ways to de
 ```
 weni run agent_definition.yaml cep_agent get_address -v
 ``` 
+### When a run fails
+
+If the server cannot run your tool, the CLI prints the message, the cause on an `Error:` line when the server sends one, and the request ID:
+
+```
+Error processing test run
+Error: VPC profile 'mileto' is not configured in this environment.
+Request ID: 7f3c...
+```
+
+A tool with a `vpc_profile` (see [Tools](../core-concepts/tools.md)) may take up to two minutes to start on its first run, while its network is prepared.
+
 ### Choosing a test file
 
 - Use `-f/--file` to specify a test definition YAML located in the tool folder.

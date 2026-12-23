@@ -1694,3 +1694,34 @@ def test_run_refuses_vpc_profile_in_an_active_rule_before_any_request(mocker, re
         "Agent 'order_agent': 'vpc_profile' in rule 'first_rule' is not supported; VPC profiles are only "
         "supported on tools of passive agents, in the agent definition file"
     ) in panel_text(result.output)
+
+
+def test_run_prints_the_cause_of_a_failed_run(mocker, requests_mock):
+    failure = stream(
+        {
+            "success": False,
+            "message": "Error processing test run",
+            "code": "PROCESSING_ERROR",
+            "data": {"error": "VPC profile 'unknown_profile' is not configured in this environment."},
+            "request_id": "r1",
+        }
+    )
+
+    result = weni_run(passive_definition("          vpc_profile: unknown_profile\n"), requests_mock, mocker, failure)
+
+    lines = [line for line in result.output.splitlines() if line.strip()]
+    start = lines.index("Error processing test run")
+    assert lines[start : start + 3] == [
+        "Error processing test run",
+        "Error: VPC profile 'unknown_profile' is not configured in this environment.",
+        "Request ID: r1",
+    ]
+
+
+def test_run_prints_a_failed_run_without_a_cause_as_in_3_11_0(mocker, requests_mock):
+    failure = stream({"success": False, "message": "Error processing test run", "request_id": "r1"})
+
+    result = weni_run(passive_definition(), requests_mock, mocker, failure)
+
+    assert "Error:" not in result.output
+    assert "Error processing test run\nRequest ID: r1" in result.output

@@ -1,3 +1,4 @@
+import json
 import re
 import pytest
 import regex
@@ -13,6 +14,7 @@ from weni_cli.validators.agent_definition import (
     validate_active_agent_definition_schema,
     load_test_definition,
     ContactFieldValidator,
+    validate_vpc_profile,
 )
 
 SAMPLE_INSTRUCTIONS = [
@@ -3438,3 +3440,119 @@ def test_validate_definition_with_invalid_agent_constants_option_missing_value()
     error = validate_agent_definition_schema(invalid_definition)
     assert error is not None
     assert "Agent 'test_agent': constant 'SELECT': option at index 0 is missing required field 'value' in the agent definition file" in error
+
+
+# --- vpc_profile -------------------------------------------------------------------------------
+
+VPC_PROFILE_CONTEXT = "Agent 'test_agent': tool 'test_tool'"
+VPC_PROFILE_ERROR = (
+    f"{VPC_PROFILE_CONTEXT}: 'vpc_profile' must be null or a profile name matching "
+    "[a-z][a-z0-9_-]{0,31} in the agent definition file"
+)
+
+
+@pytest.mark.parametrize("value", [None, "mileto", "a", "a-b_c1", "a" * 32])
+def test_validate_vpc_profile_accepts_null_and_a_valid_name(value):
+    assert validate_vpc_profile(VPC_PROFILE_CONTEXT, value) is None
+
+
+@pytest.mark.parametrize(
+    "value",
+    [123, True, ["a"], {"a": 1}, "", "Mileto", "1abc", "-abc", "a" * 33, "mileto\n", "secret value!"],
+)
+def test_validate_vpc_profile_refuses_anything_else_without_echoing_it(value):
+    error = validate_vpc_profile(VPC_PROFILE_CONTEXT, value)
+
+    assert error == VPC_PROFILE_ERROR
+    if isinstance(value, str) and value:
+        assert value not in error
+
+
+def vpc_profile_passive_definition(**tool_fields):
+    tool = {
+        "name": "Test Tool",
+        "description": "A test tool",
+        "source": {"path": "tools/test_tool", "entrypoint": "main.TestTool"},
+    }
+    tool.update(tool_fields)
+    return {
+        "agents": {
+            "test_agent": {
+                "name": "Test Agent",
+                "description": "Test description",
+                "instructions": SAMPLE_INSTRUCTIONS,
+                "guardrails": SAMPLE_GUARDRAILS,
+                "tools": [{"test_tool": tool}],
+            }
+        }
+    }
+
+
+def test_passive_schema_refuses_an_invalid_tool_vpc_profile():
+    error = validate_agent_definition_schema(vpc_profile_passive_definition(vpc_profile="Mileto"))
+
+    assert error == VPC_PROFILE_ERROR
+
+
+def test_passive_schema_reports_an_existing_error_before_the_vpc_profile():
+    definition = vpc_profile_passive_definition(vpc_profile="Mileto", parameters="not a list")
+
+    error = validate_agent_definition_schema(definition)
+
+    assert error == "Agent 'test_agent': tool 'test_tool': 'parameters' must be an array in the agent definition file"
+
+
+@pytest.mark.parametrize("tool_fields", [{}, {"vpc_profile": None}, {"vpc_profile": "mileto"}])
+def test_passive_schema_accepts_absent_null_and_a_valid_name(tool_fields):
+    assert validate_agent_definition_schema(vpc_profile_passive_definition(**tool_fields)) is None
+
+
+def test_an_empty_vpc_profile_line_in_yaml_loads_as_null_and_is_accepted(tmp_path):
+    path = tmp_path / "agents.yaml"
+    path.write_text(
+        "agents:\n  test_agent:\n    name: Test Agent\n    description: Test description\n"
+        "    tools:\n      - test_tool:\n          name: Test Tool\n          description: A test tool\n"
+        "          source:\n            path: tools/test_tool\n            entrypoint: main.TestTool\n"
+        "          vpc_profile:\n"
+    )
+
+    definition, error = load_agent_definition(str(path))
+
+    assert error is None
+    assert definition["agents"]["test_agent"]["tools"][0]["test_tool"]["vpc_profile"] is None
+    assert validate_agent_definition_schema(definition) is None
+
+
+def test_format_definition_forwards_vpc_profile_last():
+    definition = vpc_profile_passive_definition(vpc_profile="mileto")
+
+    tool = format_definition(definition)["agents"]["test_agent"]["tools"][0]
+
+    assert tool["vpc_profile"] == "mileto"
+    assert list(tool)[-1] == "vpc_profile"
+
+
+def test_format_definition_forwards_a_null_vpc_profile():
+    definition = vpc_profile_passive_definition(vpc_profile=None)
+
+    tool = format_definition(definition)["agents"]["test_agent"]["tools"][0]
+
+    assert "vpc_profile" in tool
+    assert tool["vpc_profile"] is None
+
+
+def test_format_definition_without_vpc_profile_keeps_exactly_the_six_keys():
+    definition = vpc_profile_passive_definition()
+
+    tool = format_definition(definition)["agents"]["test_agent"]["tools"][0]
+
+    assert json.dumps(tool) == json.dumps(
+        {
+            "key": "test_tool",
+            "slug": "test-tool",
+            "name": "Test Tool",
+            "source": {"path": "tools/test_tool", "entrypoint": "main.TestTool"},
+            "description": "A test tool",
+            "parameters": None,
+        }
+    )

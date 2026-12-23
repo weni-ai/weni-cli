@@ -7,6 +7,9 @@ from slugify import slugify
 
 from weni_cli.validators.source import validate_entrypoint
 
+VPC_PROFILE_KEY = "vpc_profile"
+# Same format the CLI backend and Nexus accept; matched against the whole value.
+VPC_PROFILE_NAME_PATTERN = re.compile(r"[a-z][a-z0-9_-]{0,31}")
 MIN_INSTRUCTION_LENGTH = 40
 MIN_GUARDRAIL_LENGTH = 40
 MAX_AGENT_NAME_LENGTH = 55
@@ -19,6 +22,31 @@ AVAILABLE_COMPONENTS = [
     "catalog",
     "simple_text",
 ]
+
+
+def validate_vpc_profile(context: str, value: Any) -> Optional[str]:
+    """
+    Validates the ``vpc_profile`` of a tool: ``None`` or a profile name.
+
+    The message names where the key is but never echoes its value.
+
+    Args:
+        context: Where the key was found, e.g. ``"Agent 'a': tool 't'"``
+        value: The value written in the definition file
+
+    Returns:
+        Error message string or None if valid
+    """
+    if value is None:
+        return None
+
+    if isinstance(value, str) and VPC_PROFILE_NAME_PATTERN.fullmatch(value):
+        return None
+
+    return (
+        f"{context}: '{VPC_PROFILE_KEY}' must be null or a profile name matching "
+        f"{VPC_PROFILE_NAME_PATTERN.pattern} in the agent definition file"
+    )
 
 
 def validate_agent_definition_schema(data):
@@ -254,6 +282,14 @@ def validate_agent_definition_schema(data):
                         param_name
                     ):
                         return f"Agent '{agent_key}': tool '{tool_name}': parameter '{param_name}' name must not be a reserved contact field name in the agent definition file\nRestricted contact field names: {ContactFieldValidator.RESERVED_CONTACT_FIELDS}"
+
+            # Validate vpc_profile if present (null or a profile name). Last, so that the errors of
+            # definitions that already worked keep their precedence.
+            if VPC_PROFILE_KEY in tool_data:
+                if error := validate_vpc_profile(
+                    f"Agent '{agent_key}': tool '{tool_name}'", tool_data[VPC_PROFILE_KEY]
+                ):
+                    return error
 
 
 def validate_agent_constants(agent_key: str, constants: Any) -> Optional[str]:
@@ -612,16 +648,18 @@ def format_definition(definition: dict) -> Optional[dict]:
         for tool in tools:
             for tool_key, tool_data in tool.items():
                 tool_slug = slugify(tool_data.get("name"))
-                agent_tools.append(
-                    {
-                        "key": tool_key,
-                        "slug": tool_slug,
-                        "name": tool_data.get("name"),
-                        "source": tool_data.get("source"),
-                        "description": tool_data.get("description"),
-                        "parameters": tool_data.get("parameters"),
-                    }
-                )
+                formatted_tool = {
+                    "key": tool_key,
+                    "slug": tool_slug,
+                    "name": tool_data.get("name"),
+                    "source": tool_data.get("source"),
+                    "description": tool_data.get("description"),
+                    "parameters": tool_data.get("parameters"),
+                }
+                # `in`, not `.get`: an explicit null is forwarded so the server can clear a profile.
+                if VPC_PROFILE_KEY in tool_data:
+                    formatted_tool[VPC_PROFILE_KEY] = tool_data[VPC_PROFILE_KEY]
+                agent_tools.append(formatted_tool)
 
         agents[agent]["tools"] = agent_tools
         agents[agent]["slug"] = slugify(agents[agent].get("name"))

@@ -1614,3 +1614,67 @@ def test_cli_client_run_test_active_uses_resources_folder(mocker, mock_store_val
         assert captured["data"]["type"] == "active"
         assert captured["data"]["agent_key"] == "agent_a"
         assert "tool_key" not in captured["data"]
+
+
+# --- vpc_profile -------------------------------------------------------------------------------
+
+from tests.vpc_profile_flow_support import (  # noqa: E402
+    INVALID_VALUE_MESSAGE,
+    PATTERN,
+    RUNS_URL,
+    install_store,
+    panel_text,
+    passive_definition,
+    run_cli,
+    sent_definition,
+    stream,
+    write_passive_project,
+)
+
+RUN_COMPLETED = stream(
+    {
+        "success": True,
+        "code": "TEST_CASE_COMPLETED",
+        "message": "Test completed",
+        "data": {
+            "test_case": "Test Get Order",
+            "test_status_code": 200,
+            "test_response": {"response": {"functionResponse": {"responseBody": {"TEXT": {"body": "ok"}}}}},
+        },
+    }
+)
+
+
+def weni_run(definition, requests_mock, mocker, response=RUN_COMPLETED):
+    install_store(mocker)
+    requests_mock.post(RUNS_URL, text=response)
+    with CliRunner().isolated_filesystem():
+        path = write_passive_project(definition)
+        return run_cli("run", path, "order_agent", "get_order")
+
+
+def test_run_sends_the_vpc_profile_of_the_tool(mocker, requests_mock):
+    result = weni_run(passive_definition("          vpc_profile: mileto\n"), requests_mock, mocker)
+
+    assert result.exit_code == 0
+    assert requests_mock.call_count == 1
+    first, second = sent_definition(requests_mock.last_request)["agents"]["order_agent"]["tools"]
+    assert first["vpc_profile"] == "mileto"
+    assert "vpc_profile" not in second
+
+
+def test_run_without_vpc_profile_sends_the_tools_of_3_11_0(mocker, requests_mock):
+    result = weni_run(passive_definition(), requests_mock, mocker)
+
+    assert result.exit_code == 0
+    assert requests_mock.call_count == 1
+    for tool in sent_definition(requests_mock.last_request)["agents"]["order_agent"]["tools"]:
+        assert list(tool) == ["key", "slug", "name", "source", "description", "parameters"]
+
+
+def test_run_refuses_an_invalid_vpc_profile_before_any_request(mocker, requests_mock):
+    result = weni_run(passive_definition("          vpc_profile: Mileto\n"), requests_mock, mocker)
+
+    assert requests_mock.call_count == 0
+    assert f"Agent 'order_agent': tool 'get_order': {INVALID_VALUE_MESSAGE}" in panel_text(result.output)
+    assert PATTERN in result.output

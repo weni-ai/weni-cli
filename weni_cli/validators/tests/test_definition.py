@@ -14,6 +14,7 @@ from weni_cli.validators.agent_definition import (
     validate_active_agent_definition_schema,
     load_test_definition,
     ContactFieldValidator,
+    find_vpc_profile_location,
     validate_vpc_profile,
 )
 
@@ -3556,3 +3557,90 @@ def test_format_definition_without_vpc_profile_keeps_exactly_the_six_keys():
             "parameters": None,
         }
     )
+
+
+def active_vpc_profile_definition(agent_level=False, pre_processing=False, rule=False):
+    agent = {
+        "name": "My Agent",
+        "description": "A test agent with rules",
+        "language": "pt_BR",
+        "rules": {
+            "first_rule": {
+                "template": "first_template",
+                "display_name": "First Rule",
+                "start_condition": "contact.name is not None",
+                "source": {"entrypoint": "main.FirstRule", "path": "rules/first_rule"},
+                "example": {},
+            },
+            "second_rule": {
+                "template": "second_template",
+                "display_name": "Second Rule",
+                "start_condition": "contact.name is not None",
+                "source": {"entrypoint": "main.SecondRule", "path": "rules/second_rule"},
+                "example": {},
+            },
+        },
+    }
+    if agent_level:
+        agent["vpc_profile"] = "mileto"
+    if pre_processing:
+        agent["pre_processing"] = {
+            "source": {"entrypoint": "processing.PreProcessor", "path": "pre_processing"},
+            "vpc_profile": None,
+        }
+    if rule:
+        agent["rules"]["second_rule"]["vpc_profile"] = "mileto"
+    return {"agents": {"my_agent": agent}}
+
+
+@pytest.mark.parametrize("value", ["mileto", None])
+def test_passive_schema_refuses_vpc_profile_on_the_agent(value):
+    definition = vpc_profile_passive_definition()
+    definition["agents"]["test_agent"]["vpc_profile"] = value
+
+    error = validate_agent_definition_schema(definition)
+
+    assert error == (
+        "Agent 'test_agent': 'vpc_profile' is set per tool for passive agents, not on the agent, "
+        "in the agent definition file"
+    )
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "location"),
+    [
+        ({"agent_level": True}, "agent"),
+        ({"pre_processing": True}, "pre_processing"),
+        ({"rule": True}, "rule 'second_rule'"),
+    ],
+)
+def test_active_schema_refuses_vpc_profile_and_names_where_it_is(kwargs, location):
+    error = validate_active_agent_definition_schema(active_vpc_profile_definition(**kwargs))
+
+    assert error == (
+        f"Agent 'my_agent': 'vpc_profile' in {location} is not supported; VPC profiles are only supported "
+        "on tools of passive agents, in the agent definition file"
+    )
+
+
+def test_active_schema_accepts_an_agent_without_vpc_profile():
+    assert validate_active_agent_definition_schema(active_vpc_profile_definition()) is None
+
+
+@pytest.mark.parametrize("field", ["rules", "pre_processing"])
+def test_active_schema_keeps_its_error_when_a_container_is_not_a_dict(field):
+    definition = active_vpc_profile_definition()
+    definition["agents"]["my_agent"][field] = "not an object"
+
+    error = validate_active_agent_definition_schema(definition)
+
+    assert error is not None
+    assert "vpc_profile" not in error
+
+
+def test_find_vpc_profile_location_returns_none_without_the_key():
+    assert find_vpc_profile_location(active_vpc_profile_definition()["agents"]["my_agent"]) is None
+
+
+def test_find_vpc_profile_location_ignores_containers_that_are_not_dicts():
+    assert find_vpc_profile_location({"rules": ["vpc_profile"], "pre_processing": "vpc_profile"}) is None

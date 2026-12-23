@@ -1678,3 +1678,19 @@ def test_run_refuses_an_invalid_vpc_profile_before_any_request(mocker, requests_
     assert requests_mock.call_count == 0
     assert f"Agent 'order_agent': tool 'get_order': {INVALID_VALUE_MESSAGE}" in panel_text(result.output)
     assert PATTERN in result.output
+
+
+def test_run_refuses_vpc_profile_in_an_active_rule_before_any_request(mocker, requests_mock):
+    from tests.vpc_profile_flow_support import active_definition, write_definition_only
+
+    install_store(mocker)
+    requests_mock.post(RUNS_URL, text=RUN_COMPLETED)
+    with CliRunner().isolated_filesystem():
+        path = write_definition_only(active_definition(rule_lines="        vpc_profile: mileto\n"))
+        result = run_cli("run", path, "order_agent")
+
+    assert requests_mock.call_count == 0
+    assert (
+        "Agent 'order_agent': 'vpc_profile' in rule 'first_rule' is not supported; VPC profiles are only "
+        "supported on tools of passive agents, in the agent definition file"
+    ) in panel_text(result.output)

@@ -24,6 +24,35 @@ AVAILABLE_COMPONENTS = [
 ]
 
 
+def find_vpc_profile_location(agent_data: dict) -> Optional[str]:
+    """
+    Finds where an active agent declares ``vpc_profile``, which only tools of passive agents support.
+
+    Descends only into values that are dicts, so a malformed ``rules`` or ``pre_processing`` keeps the
+    existing error of its own validation.
+
+    Args:
+        agent_data: The agent as written in the definition file
+
+    Returns:
+        ``"agent"``, ``"pre_processing"``, ``"rule '<key>'"`` or None if the key is not there
+    """
+    if VPC_PROFILE_KEY in agent_data:
+        return "agent"
+
+    pre_processing = agent_data.get("pre_processing")
+    if isinstance(pre_processing, dict) and VPC_PROFILE_KEY in pre_processing:
+        return "pre_processing"
+
+    rules = agent_data.get("rules")
+    if isinstance(rules, dict):
+        for rule_key, rule_data in rules.items():
+            if isinstance(rule_data, dict) and VPC_PROFILE_KEY in rule_data:
+                return f"rule '{rule_key}'"
+
+    return None
+
+
 def validate_vpc_profile(context: str, value: Any) -> Optional[str]:
     """
     Validates the ``vpc_profile`` of a tool: ``None`` or a profile name.
@@ -74,6 +103,13 @@ def validate_agent_definition_schema(data):
         # Check required agent fields
         if not isinstance(agent_data, dict):
             return f"Agent '{agent_key}' must be an object in the agent definition file"
+
+        # vpc_profile is set per tool for passive agents
+        if VPC_PROFILE_KEY in agent_data:
+            return (
+                f"Agent '{agent_key}': '{VPC_PROFILE_KEY}' is set per tool for passive agents, "
+                "not on the agent, in the agent definition file"
+            )
 
         # Validate name (required, must be string)
         if not agent_data.get("name"):
@@ -394,6 +430,13 @@ def validate_active_agent_definition_schema(data):
         # Check required agent fields
         if not isinstance(agent_data, dict):
             return f"Agent '{agent_key}' must be an object in the agent definition file"
+
+        # VPC profiles are only supported on tools of passive agents
+        if location := find_vpc_profile_location(agent_data):
+            return (
+                f"Agent '{agent_key}': '{VPC_PROFILE_KEY}' in {location} is not supported; "
+                "VPC profiles are only supported on tools of passive agents, in the agent definition file"
+            )
 
         # Validate name (required, must be string)
         if not agent_data.get("name"):

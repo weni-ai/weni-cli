@@ -702,3 +702,28 @@ def test_push_prints_a_server_refusal_of_a_profile_whole(mocker, requests_mock):
     assert "Failed to push definition: Failed to push agents" in text
     assert PATTERN in result.output
     assert "Request ID: r1" in text
+
+
+def test_push_refuses_vpc_profile_on_a_passive_agent_before_any_request(mocker, requests_mock):
+    result = push(passive_definition(agent_lines="    vpc_profile: mileto\n"), requests_mock, mocker)
+
+    assert requests_mock.call_count == 0
+    assert (
+        "Agent 'order_agent': 'vpc_profile' is set per tool for passive agents, not on the agent, "
+        "in the agent definition file"
+    ) in panel_text(result.output)
+
+
+def test_push_refuses_vpc_profile_in_an_active_rule_before_any_request(mocker, requests_mock):
+    result = push(
+        active_definition(rule_lines="        vpc_profile: mileto\n"),
+        requests_mock,
+        mocker,
+        writer=write_definition_only,
+    )
+
+    assert requests_mock.call_count == 0
+    assert (
+        "Agent 'order_agent': 'vpc_profile' in rule 'first_rule' is not supported; VPC profiles are only "
+        "supported on tools of passive agents, in the agent definition file"
+    ) in panel_text(result.output)

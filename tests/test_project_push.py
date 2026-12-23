@@ -607,3 +607,123 @@ def test_project_push_active_agent(mocker, create_active_agent_files, mock_cli_r
         assert last_request is not None
         request_body = last_request.body or b""
         assert b"active" in request_body
+
+
+# --- vpc_profile -------------------------------------------------------------------------------
+
+from tests.vpc_profile_flow_support import (  # noqa: E402
+    AGENTS_URL,
+    INVALID_VALUE_MESSAGE,
+    PATTERN,
+    active_definition,
+    install_store,
+    panel_text,
+    passive_definition,
+    run_cli,
+    sent_definition,
+    stream,
+    write_definition_only,
+    write_passive_project,
+)
+
+PUSH_OK = stream({"success": True, "progress": 1.0, "message": "Successfully pushed agents"})
+
+
+def push(definition, requests_mock, mocker, response=PUSH_OK, writer=write_passive_project):
+    install_store(mocker)
+    requests_mock.post(AGENTS_URL, text=response)
+    runner = CliRunner()
+    with runner.isolated_filesystem():
+        path = writer(definition)
+        return runner.invoke(project, ["push", path], terminal_width=200)
+
+
+def sent_tools(requests_mock):
+    assert requests_mock.call_count == 1
+    return sent_definition(requests_mock.last_request)["agents"]["order_agent"]["tools"]
+
+
+def test_push_sends_the_vpc_profile_of_the_tool_that_declares_it(mocker, requests_mock):
+    result = push(passive_definition("          vpc_profile: mileto\n"), requests_mock, mocker)
+
+    assert result.exit_code == 0
+    assert "Definition pushed successfully" in result.output
+    first, second = sent_tools(requests_mock)
+    assert first["vpc_profile"] == "mileto"
+    assert "vpc_profile" not in second
+
+
+def test_push_without_vpc_profile_sends_the_tools_of_3_11_0(mocker, requests_mock):
+    result = push(passive_definition(), requests_mock, mocker)
+
+    assert result.exit_code == 0
+    for tool in sent_tools(requests_mock):
+        assert list(tool) == ["key", "slug", "name", "source", "description", "parameters"]
+
+
+@pytest.mark.parametrize("line", ["          vpc_profile: null\n", "          vpc_profile:\n"])
+def test_push_sends_an_explicit_null_vpc_profile(mocker, requests_mock, line):
+    result = push(passive_definition(line), requests_mock, mocker)
+
+    assert result.exit_code == 0
+    first, second = sent_tools(requests_mock)
+    assert "vpc_profile" in first
+    assert first["vpc_profile"] is None
+    assert "vpc_profile" not in second
+
+
+def test_push_refuses_an_invalid_vpc_profile_before_any_request(mocker, requests_mock):
+    result = push(passive_definition("          vpc_profile: Mileto\n"), requests_mock, mocker)
+
+    assert requests_mock.call_count == 0
+    assert f"Agent 'order_agent': tool 'get_order': {INVALID_VALUE_MESSAGE}" in panel_text(result.output)
+    assert PATTERN in result.output
+
+
+def test_push_prints_a_server_refusal_of_a_profile_whole(mocker, requests_mock):
+    refusal = stream(
+        {"success": True, "progress": 0.5, "message": "Processing agents"},
+        {
+            "success": False,
+            "message": "Failed to push agents",
+            "code": "NEXUS_UPLOAD_ERROR",
+            "data": {
+                "error": "Failed to push agents: 400 "
+                + json.dumps({"error": f"Agent 'order_agent', tool 'get_order': vpc_profile must match {PATTERN}."}),
+                "tools_processed": 1,
+            },
+            "request_id": "r1",
+        },
+    )
+
+    result = push(passive_definition("          vpc_profile: mileto\n"), requests_mock, mocker, response=refusal)
+
+    text = panel_text(result.output)
+    assert "Failed to push definition: Failed to push agents" in text
+    assert PATTERN in result.output
+    assert "Request ID: r1" in text
+
+
+def test_push_refuses_vpc_profile_on_a_passive_agent_before_any_request(mocker, requests_mock):
+    result = push(passive_definition(agent_lines="    vpc_profile: mileto\n"), requests_mock, mocker)
+
+    assert requests_mock.call_count == 0
+    assert (
+        "Agent 'order_agent': 'vpc_profile' is set per tool for passive agents, not on the agent, "
+        "in the agent definition file"
+    ) in panel_text(result.output)
+
+
+def test_push_refuses_vpc_profile_in_an_active_rule_before_any_request(mocker, requests_mock):
+    result = push(
+        active_definition(rule_lines="        vpc_profile: mileto\n"),
+        requests_mock,
+        mocker,
+        writer=write_definition_only,
+    )
+
+    assert requests_mock.call_count == 0
+    assert (
+        "Agent 'order_agent': 'vpc_profile' in rule 'first_rule' is not supported; VPC profiles are only "
+        "supported on tools of passive agents, in the agent definition file"
+    ) in panel_text(result.output)

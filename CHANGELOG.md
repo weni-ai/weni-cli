@@ -1,5 +1,18 @@
 # Changelog
 
+## [3.12.0] - 2026-12-23
+
+### Added
+
+- A tool of a passive agent can declare `vpc_profile: <name>` to run in a VPC profile, or `vpc_profile: null` to leave it; the value is validated and sent by `weni run` and `weni project push` ([#188](https://github.com/weni-ai/weni-cli/pull/188))
+- `vpc_profile` is refused before any request on a passive agent and anywhere in an active agent, with a message that says where it belongs ([#188](https://github.com/weni-ai/weni-cli/pull/188))
+- Document `vpc_profile` in the tools, active agents and tool run guides ([#188](https://github.com/weni-ai/weni-cli/pull/188))
+
+### Changed
+
+- A failed `weni run` prints the cause sent by the server on an `Error:` line, before the request id ([#188](https://github.com/weni-ai/weni-cli/pull/188))
+- Validator and push errors print the profile name pattern whole instead of dropping `[a-z]` as rich markup ([#188](https://github.com/weni-ai/weni-cli/pull/188))
+
 ## [3.11.0] - 2026-12-01
 
 ### Added

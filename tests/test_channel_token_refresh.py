@@ -926,7 +926,7 @@ def _top_changelog_version():
 
 
 def test_pyproject_version_matches_the_top_changelog_heading():
-    assert _pyproject_version() == _top_changelog_version() == "3.11.0"
+    assert _pyproject_version() == _top_changelog_version() == "3.12.0"
 
 
 def test_commands_glossary_lists_channel_get_and_update():

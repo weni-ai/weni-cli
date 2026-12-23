@@ -100,6 +100,9 @@ def process_test_progress(resp, verbose):
 
     if not resp.get("success"):
         click.echo(resp.get("message"))
+        data = resp.get("data")
+        if isinstance(data, dict) and isinstance(data.get("error"), str) and data["error"]:
+            click.echo(f"Error: {data['error']}")
         click.echo(f"Request ID: {resp.get('request_id')}")
         return
 

@@ -1614,3 +1614,114 @@ def test_cli_client_run_test_active_uses_resources_folder(mocker, mock_store_val
         assert captured["data"]["type"] == "active"
         assert captured["data"]["agent_key"] == "agent_a"
         assert "tool_key" not in captured["data"]
+
+
+# --- vpc_profile -------------------------------------------------------------------------------
+
+from tests.vpc_profile_flow_support import (  # noqa: E402
+    INVALID_VALUE_MESSAGE,
+    PATTERN,
+    RUNS_URL,
+    install_store,
+    panel_text,
+    passive_definition,
+    run_cli,
+    sent_definition,
+    stream,
+    write_passive_project,
+)
+
+RUN_COMPLETED = stream(
+    {
+        "success": True,
+        "code": "TEST_CASE_COMPLETED",
+        "message": "Test completed",
+        "data": {
+            "test_case": "Test Get Order",
+            "test_status_code": 200,
+            "test_response": {"response": {"functionResponse": {"responseBody": {"TEXT": {"body": "ok"}}}}},
+        },
+    }
+)
+
+
+def weni_run(definition, requests_mock, mocker, response=RUN_COMPLETED):
+    install_store(mocker)
+    requests_mock.post(RUNS_URL, text=response)
+    with CliRunner().isolated_filesystem():
+        path = write_passive_project(definition)
+        return run_cli("run", path, "order_agent", "get_order")
+
+
+def test_run_sends_the_vpc_profile_of_the_tool(mocker, requests_mock):
+    result = weni_run(passive_definition("          vpc_profile: mileto\n"), requests_mock, mocker)
+
+    assert result.exit_code == 0
+    assert requests_mock.call_count == 1
+    first, second = sent_definition(requests_mock.last_request)["agents"]["order_agent"]["tools"]
+    assert first["vpc_profile"] == "mileto"
+    assert "vpc_profile" not in second
+
+
+def test_run_without_vpc_profile_sends_the_tools_of_3_11_0(mocker, requests_mock):
+    result = weni_run(passive_definition(), requests_mock, mocker)
+
+    assert result.exit_code == 0
+    assert requests_mock.call_count == 1
+    for tool in sent_definition(requests_mock.last_request)["agents"]["order_agent"]["tools"]:
+        assert list(tool) == ["key", "slug", "name", "source", "description", "parameters"]
+
+
+def test_run_refuses_an_invalid_vpc_profile_before_any_request(mocker, requests_mock):
+    result = weni_run(passive_definition("          vpc_profile: Mileto\n"), requests_mock, mocker)
+
+    assert requests_mock.call_count == 0
+    assert f"Agent 'order_agent': tool 'get_order': {INVALID_VALUE_MESSAGE}" in panel_text(result.output)
+    assert PATTERN in result.output
+
+
+def test_run_refuses_vpc_profile_in_an_active_rule_before_any_request(mocker, requests_mock):
+    from tests.vpc_profile_flow_support import active_definition, write_definition_only
+
+    install_store(mocker)
+    requests_mock.post(RUNS_URL, text=RUN_COMPLETED)
+    with CliRunner().isolated_filesystem():
+        path = write_definition_only(active_definition(rule_lines="        vpc_profile: mileto\n"))
+        result = run_cli("run", path, "order_agent")
+
+    assert requests_mock.call_count == 0
+    assert (
+        "Agent 'order_agent': 'vpc_profile' in rule 'first_rule' is not supported; VPC profiles are only "
+        "supported on tools of passive agents, in the agent definition file"
+    ) in panel_text(result.output)
+
+
+def test_run_prints_the_cause_of_a_failed_run(mocker, requests_mock):
+    failure = stream(
+        {
+            "success": False,
+            "message": "Error processing test run",
+            "code": "PROCESSING_ERROR",
+            "data": {"error": "VPC profile 'unknown_profile' is not configured in this environment."},
+            "request_id": "r1",
+        }
+    )
+
+    result = weni_run(passive_definition("          vpc_profile: unknown_profile\n"), requests_mock, mocker, failure)
+
+    lines = [line for line in result.output.splitlines() if line.strip()]
+    start = lines.index("Error processing test run")
+    assert lines[start : start + 3] == [
+        "Error processing test run",
+        "Error: VPC profile 'unknown_profile' is not configured in this environment.",
+        "Request ID: r1",
+    ]
+
+
+def test_run_prints_a_failed_run_without_a_cause_as_in_3_11_0(mocker, requests_mock):
+    failure = stream({"success": False, "message": "Error processing test run", "request_id": "r1"})
+
+    result = weni_run(passive_definition(), requests_mock, mocker, failure)
+
+    assert "Error:" not in result.output
+    assert "Error processing test run\nRequest ID: r1" in result.output

@@ -5,6 +5,7 @@ from typing import Optional
 import rich_click as click
 from rich.console import Console, group
 from rich.live import Live
+from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
 
@@ -103,7 +104,7 @@ class RunHandler(Handler):
         )
         if validation_error := schema_validator(definition_data):
             formatter.print_error_panel(
-                f"Invalid agent definition YAML file format, error:\n{validation_error}",
+                f"Invalid agent definition YAML file format, error:\n{escape(validation_error)}",
                 title="Failed to load definition file",
             )
             return

@@ -178,6 +178,38 @@ def test_process_test_progress_success_false_with_message(mocker):
     mock_echo.assert_any_call("Request ID: 12345")
 
 
+def test_process_test_progress_failure_prints_the_cause_between_message_and_request_id(mocker):
+    """A failed run with data.error echoes the message, the cause and the request id, in that order."""
+    mock_echo = mocker.patch("rich_click.echo")
+    resp = {
+        "success": False,
+        "message": "Error processing test run",
+        "code": "PROCESSING_ERROR",
+        "data": {"error": "VPC profile 'mileto' is not configured in this environment."},
+        "request_id": "r1",
+    }
+
+    assert process_test_progress(resp, False) is None
+
+    assert [call.args[0] for call in mock_echo.call_args_list] == [
+        "Error processing test run",
+        "Error: VPC profile 'mileto' is not configured in this environment.",
+        "Request ID: r1",
+    ]
+
+
+@pytest.mark.parametrize("data", [None, {}, {"project_uuid": "p"}, {"error": ""}, {"error": 500}, "boom", ["boom"]])
+def test_process_test_progress_failure_without_a_usable_cause_prints_the_two_lines_of_3_11_0(mocker, data):
+    mock_echo = mocker.patch("rich_click.echo")
+    resp = {"success": False, "message": "Error processing test run", "request_id": "r1"}
+    if data is not None:
+        resp["data"] = data
+
+    assert process_test_progress(resp, False) is None
+
+    assert [call.args[0] for call in mock_echo.call_args_list] == ["Error processing test run", "Request ID: r1"]
+
+
 def test_process_test_progress_message_only(mocker):
     """Test the process_test_progress function with a message but no test case code."""
     mock_echo = mocker.patch("rich_click.echo")

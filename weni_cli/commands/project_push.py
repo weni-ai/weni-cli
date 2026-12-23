@@ -1,5 +1,6 @@
 from typing import Optional
 import rich_click as click
+from rich.markup import escape
 
 from weni_cli.formatter.formatter import Formatter
 from weni_cli.clients.cli_client import CLIClient
@@ -88,7 +89,8 @@ class ProjectPushHandler(Handler):
         error = validate_agent_definition_schema(definition)
         if error:
             formatter.print_error_panel(
-                f"Invalid agent definition YAML file format, error:\n{error}", title="Failed to load definition file"
+                f"Invalid agent definition YAML file format, error:\n{escape(error)}",
+                title="Failed to load definition file",
             )
             return
 
@@ -105,7 +107,8 @@ class ProjectPushHandler(Handler):
         error = validate_active_agent_definition_schema(definition)
         if error:
             formatter.print_error_panel(
-                f"Invalid agent definition YAML file format, error:\n{error}", title="Failed to load definition file"
+                f"Invalid agent definition YAML file format, error:\n{escape(error)}",
+                title="Failed to load definition file",
             )
             return
         rules_folders_map, error = self.load_rules_folders(definition)
@@ -150,7 +153,7 @@ class ProjectPushHandler(Handler):
                 project_uuid, definition, resources_folder_map, agent_type, apm_instrumentation=apm_instrumentation
             )
         except Exception as e:
-            formatter.print_error_panel(f"Failed to push definition: {e}")
+            formatter.print_error_panel(f"Failed to push definition: {escape(str(e))}")
         else:
             click.echo("Definition pushed successfully")
             if apm_instrumentation == "enabled":
